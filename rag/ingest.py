@@ -35,6 +35,38 @@ class PDFLoader:
 
         return documents
 
+
+def extract_pdf_text(pdf_path: Path) -> str:
+    """Extract selectable text from a PDF, raising a clear error for empty files."""
+    reader = PdfReader(pdf_path)
+    text = "\n".join(
+        page_text
+        for page in reader.pages
+        if (page_text := page.extract_text())
+    )
+    if not text.strip():
+        raise ValueError("No readable text was found in this PDF.")
+    return text
+
+
+def index_document(pdf_path: Path, embedding_model=None, vector_db=None) -> int:
+    """Embed a PDF and upsert all of its chunks into the HR collection."""
+    text = extract_pdf_text(pdf_path)
+    chunks = DocumentChunker().chunk_document(text)
+    embedding_model = embedding_model or EmbeddingModel()
+    vector_db = vector_db or VectorStore()
+    vector_db.remove_document(pdf_path.name)
+
+    for index, chunk in enumerate(chunks):
+        vector_db.add_document(
+            doc_id=f"{pdf_path.name}_{index}",
+            embedding=embedding_model.embed_text(chunk),
+            document=chunk,
+            metadata={"filename": pdf_path.name, "chunk": index},
+        )
+
+    return len(chunks)
+
 if __name__ == "__main__":
 
     # Create loader
@@ -55,45 +87,15 @@ if __name__ == "__main__":
     # Process all documents
     for doc in docs:
 
-        chunks = chunker.chunk_document(doc["content"])
-
         print(f"\nProcessing: {doc['filename']}")
-
+        chunks = chunker.chunk_document(doc["content"])
         for index, chunk in enumerate(chunks):
-
-            embedding = embedding_model.embed_text(chunk)
-
             vector_db.add_document(
-                doc_id=f"{doc['filename']}_{index}",
-                embedding=embedding,
-                document=chunk,
-                metadata={
-                    "filename": doc["filename"],
-                    "chunk": index,
-                },
+                f"{doc['filename']}_{index}",
+                embedding_model.embed_text(chunk),
+                chunk,
+                {"filename": doc["filename"], "chunk": index},
             )
-
         print(f"Stored {len(chunks)} chunks.")
 
     print("\n✅ All documents indexed successfully.")
-
-    
-
-if __name__ == "__main__":
-
-    # Create loader
-    loader = PDFLoader("documents")
-
-    # Load all PDFs
-    docs = loader.load_documents()
-
-    # Create chunker
-    chunker = DocumentChunker()
-
-    # Chunk documents
-    for doc in docs:
-
-        chunks = chunker.chunk_document(doc["content"])
-
-        print(f"Processing: {doc['filename']}")
-        print(f"Stored {len(chunks)} chunks.")

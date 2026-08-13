@@ -1,390 +1,154 @@
-import streamlit as st
+"""Streamlit client for the Enterprise HR AI Assistant."""
+
+import os
+
 import requests
+import streamlit as st
+
+
+API_URL = os.getenv("HR_API_URL", "http://127.0.0.1:8000")
+REQUEST_TIMEOUT_SECONDS = 60
+SUGGESTIONS = {
+    "Leave entitlement": "How many annual leave days do employees receive?",
+    "Remote work": "What is the work-from-home policy?",
+    "Travel approval": "What are the requirements for business travel?",
+}
 
 st.set_page_config(
-    page_title="Enterprise HR AI",
-    page_icon="🤖",
+    page_title="HR knowledge assistant",
+    page_icon=":material/support_agent:",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
-# ----------------------------
-# Custom CSS (Dark theme)
-# ----------------------------
-# NOTE: The previous CSS only styled custom <div> wrappers (.info-card, .chat-user, ...)
-# and never touched Streamlit's native widgets. When the visitor's browser/OS is in
-# dark mode, Streamlit switches its native text color to a light gray -- which then
-# sat on the light/white custom card backgrounds and became nearly unreadable.
-# This version defines one consistent dark palette and applies it to BOTH the native
-# Streamlit widgets (sidebar title, checkboxes, success banner, file uploader, chat
-# input) and the custom cards, so nothing is left to inherit a mismatched color.
+st.session_state.setdefault("messages", [])
+st.session_state.setdefault("upload_notice", None)
 
-DARK_BG = "#0f172a"        # app background
-PANEL_BG = "#1e293b"       # cards / sidebar
-PANEL_BORDER = "#334155"
-TEXT_PRIMARY = "#f1f5f9"
-TEXT_SECONDARY = "#94a3b8"
-ACCENT = "#"
-USER_BUBBLE = "#3bf6f0"
 
-st.markdown(f"""
-<style>
+@st.cache_data(ttl=15)
+def fetch_documents():
+    """Return the currently indexed source documents, if the API is available."""
+    try:
+        response = requests.get(f"{API_URL}/documents", timeout=5)
+        response.raise_for_status()
+        return response.json().get("documents", []), None
+    except requests.RequestException as exc:
+        return [], str(exc)
 
-/* ===== Overall App ===== */
-.stApp{{
-    background: linear-gradient(135deg,{DARK_BG} 0%,#111827 50%,{DARK_BG} 100%);
-}}
 
-[data-testid="stAppViewContainer"],
-[data-testid="stAppViewContainer"] > .main,
-[data-testid="stHeader"]{{
-    background: transparent !important;
-}}
-
-/* ===== Main Block ===== */
-.block-container{{
-    background: transparent !important;
-    max-width:1500px;
-    padding:2rem;
-    color:{TEXT_PRIMARY};
-}}
-
-/* ===== Sidebar (native) ===== */
-[data-testid="stSidebar"]{{
-    background:{PANEL_BG} !important;
-    border-right:1px solid {PANEL_BORDER};
-}}
-[data-testid="stSidebar"] *{{
-    color:{TEXT_PRIMARY} !important;
-}}
-[data-testid="stSidebar"] hr{{
-    border-color:{PANEL_BORDER} !important;
-}}
-
-/* Sidebar success banner ("Backend Connected") */
-[data-testid="stSidebar"] [data-testid="stAlert"]{{
-    background:rgba(34,197,94,0.15) !important;
-    border:1px solid rgba(34,197,94,0.4) !important;
-    border-radius:12px;
-}}
-[data-testid="stSidebar"] [data-testid="stAlert"] p{{
-    color:#4ade80 !important;
-}}
-
-/* Sidebar checkboxes */
-[data-testid="stSidebar"] label span{{
-    color:{TEXT_PRIMARY} !important;
-}}
-[data-testid="stSidebar"] [data-baseweb="checkbox"] svg{{
-    fill:{ACCENT} !important;
-}}
-
-/* File uploader */
-[data-testid="stFileUploader"]{{
-    background:{DARK_BG};
-    border:1px dashed {PANEL_BORDER};
-    border-radius:12px;
-    padding:8px;
-}}
-[data-testid="stFileUploader"] *{{
-    color:{TEXT_SECONDARY} !important;
-}}
-[data-testid="stFileUploaderDropzone"] button{{
-    background:{ACCENT} !important;
-    color:white !important;
-    border:none !important;
-}}
-
-/* ===== Header card ===== */
-.page-header{{
-    background:{PANEL_BG};
-    border-radius:24px;
-    padding:28px;
-    margin-top:20px;
-    box-shadow:0;
-    border:1px solid {PANEL_BORDER};
-    margin-bottom:20px;
-}}
-.page-header h2{{
-    color:{TEXT_PRIMARY};
-    margin:0;
-    font-size:1.8rem;
-}}
-.page-header p{{
-    color:{TEXT_SECONDARY};
-    margin-top:8px;
-    font-size:0.875rem;
-}}
-
-/* ===== User Chat ===== */
-.chat-user{{
-    background:{USER_BUBBLE};
-    color:white;
-    padding:18px;
-    border-radius:18px;
-    margin-bottom:15px;
-}}
-
-/* ===== AI Chat ===== */
-.chat-ai{{
-    background:{PANEL_BG};
-    color:{TEXT_PRIMARY};
-    padding:18px;
-    border-radius:18px;
-    border:1px solid {PANEL_BORDER};
-    margin-bottom:15px;
-}}
-
-/* ===== Source ===== */
-.source{{
-    background:#111827;
-    color:{TEXT_SECONDARY};
-    padding:12px;
-    border-left:5px solid {ACCENT};
-    border-radius:12px;
-    margin-bottom:15px;
-}}
-
-/* ===== Right Cards ===== */
-.info-card{{
-    background:{PANEL_BG};
-    padding:16px;
-    border-radius:18px;
-    border:1px solid {PANEL_BORDER};
-    box-shadow:0;
-    margin-bottom:20px;
-    color:{TEXT_PRIMARY};
-}}
-.info-card h3{{
-    color:{TEXT_PRIMARY};
-}}
-.info-card p,
-.info-card li{{
-    color:{TEXT_SECONDARY};
-    font-size:0.875rem !important;
-}}
-
-/* ===== Chat input (docked full-width at bottom) ===== */
-[data-testid="stBottom"]{{
-    background:linear-gradient(180deg, rgba(15,23,42,0) 0%, {DARK_BG} 40%) !important;
-}}
-[data-testid="stBottom"] > div{{
-    max-width:1500px;
-    margin:0 auto;
-}}
-[data-testid="stChatInput"]{{
-    background:{PANEL_BG} !important;
-    border:1px solid {PANEL_BORDER} !important;
-    border-radius:16px !important;
-    box-shadow:0;
-}}
-/* Kill the red focus/active outline Streamlit applies via accent color */
-[data-testid="stChatInput"]:focus-within,
-[data-testid="stChatInput"] textarea:focus{{
-    border-color:{ACCENT} !important;
-    box-shadow:0 0 0 1px {ACCENT} !important;
-    outline:none !important;
-}}
-[data-testid="stChatInput"] textarea{{
-    color:{TEXT_PRIMARY} !important;
-    background:transparent !important;
-}}
-[data-testid="stChatInput"] textarea::placeholder{{
-    color:{TEXT_SECONDARY} !important;
-}}
-[data-testid="stChatInputSubmitButton"]{{
-    background:{ACCENT} !important;
-}}
-
-/* ===== Info cards row (Quick tips / Accessibility) ===== */
-.info-card h3{{
-    font-size:1rem !important;
-}}
-
-/* ===== Main area headings/text not otherwise covered ===== */
-.main h1, .main h2, .main h3, .main p, .main label{{
-    color:{TEXT_PRIMARY};
-}}
-
-</style>
-""", unsafe_allow_html=True)
-
-# ----------------------------
-# Sidebar
-# ----------------------------
-
-with st.sidebar:
-
-    st.title("🤖 HR AI")
-
-    st.divider()
-
-    st.success("Backend Connected")
-
-    st.write("### Uploaded Documents")
-
-    st.checkbox("LeavePolicy.pdf", True)
-
-    st.checkbox("InsurancePolicy.pdf", True)
-
-    st.checkbox("TravelPolicy.pdf", True)
-
-    st.checkbox("EmployeeHandbook.pdf", True)
-
-    st.divider()
-
-    uploaded = st.file_uploader(
-        "Upload HR PDF",
-        type=["pdf"]
-    )
-
-    if uploaded:
-
-        files = {"file": uploaded}
-
-        try:
-            r = requests.post(
-                "http://127.0.0.1:8000/upload",
-                files=files,
-                timeout=30
-            )
-
-            if r.status_code == 200:
-                st.success("Uploaded Successfully")
-            else:
-                st.error(f"Upload failed ({r.status_code})")
-        except requests.exceptions.RequestException as e:
-            st.error(f"Could not reach backend: {e}")
-
-# ----------------------------
-# Header & layout
-# ----------------------------
-
-st.markdown(
-    """
-    <div class='page-header'>
-      <h2>🤖 Enterprise HR AI Assistant</h2>
-      <p>Powered by FastAPI • ChromaDB • GPT-5 Mini • RAG</p>
-    </div>
-    """,
-    unsafe_allow_html=True
-)
-
-# ----------------------------
-# Quick tips / Accessibility -- side by side, right under the header
-# ----------------------------
-
-tips_col, access_col = st.columns(2, gap="large")
-
-with tips_col:
-    st.markdown(
-        """
-        <div class='info-card'>
-          <h3>Quick tips</h3>
-          <ul>
-            <li>Ask clear HR policy questions.</li>
-            <li>Mention the document name when possible.</li>
-            <li>Example: "What is our maternity leave policy?"</li>
-          </ul>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-
-with access_col:
-    st.markdown(
-        """
-        <div class='info-card'>
-          <h3>Accessibility</h3>
-          <p>WCAG 2.2-friendly contrast and spacing make this UI easier to read.</p>
-          <p>Focus-visible outlines and clear layout support keyboard users.</p>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-
-# ----------------------------
-# Chat history (full width)
-# ----------------------------
-
-if "messages" not in st.session_state:
+def clear_chat():
     st.session_state.messages = []
 
-for msg in st.session_state.messages:
-    if msg["role"] == "user":
-        st.markdown(
-            f'<div class="chat-user">🧑 {msg["content"]}</div>',
-            unsafe_allow_html=True
-        )
+
+with st.sidebar:
+    st.title("HR knowledge")
+    st.caption("Ask questions grounded in your company policy documents.")
+
+    documents, connection_error = fetch_documents()
+    if connection_error:
+        st.warning("The API is unavailable. Start the FastAPI backend to chat or upload.", icon=":material/cloud_off:")
     else:
-        st.markdown(
-            f'<div class="chat-ai">🤖 {msg["content"]}</div>',
-            unsafe_allow_html=True
-        )
-        if "source" in msg:
-            st.markdown(
-                f'<div class="source">📄 {msg["source"]}</div>',
-                unsafe_allow_html=True
-            )
+        st.badge("Knowledge base connected", icon=":material/check_circle:", color="green")
+
+    st.subheader("Source documents")
+    if documents:
+        for filename in documents:
+            st.caption(f":material/description: {filename}")
+    else:
+        st.caption("No indexed documents found yet.")
+
+    st.subheader("Add a policy document")
+    uploaded_file = st.file_uploader(
+        "Upload a PDF to the knowledge base",
+        type=["pdf"],
+        key="policy_upload",
+    )
+    if uploaded_file and st.button("Upload and index", icon=":material/upload_file:", type="primary", width="stretch"):
+        try:
+            with st.status("Indexing PDF…", expanded=True) as status:
+                response = requests.post(
+                    f"{API_URL}/upload",
+                    files={"file": (uploaded_file.name, uploaded_file.getvalue(), "application/pdf")},
+                    timeout=REQUEST_TIMEOUT_SECONDS,
+                )
+                if response.ok:
+                    result = response.json()
+                    status.update(label="Document ready", state="complete", expanded=False)
+                    st.session_state.upload_notice = (
+                        "success",
+                        f"Indexed {result['filename']} ({result['chunks_indexed']} sections).",
+                    )
+                    fetch_documents.clear()
+                    st.rerun()
+                detail = response.json().get("detail", "Upload failed.")
+                status.update(label="Could not index document", state="error")
+                st.session_state.upload_notice = ("error", detail)
+        except requests.RequestException as exc:
+            st.session_state.upload_notice = ("error", f"Could not reach the backend: {exc}")
+
+    notice = st.session_state.upload_notice
+    if notice:
+        getattr(st, notice[0])(notice[1])
+        st.session_state.upload_notice = None
+
+    st.button("Clear conversation", icon=":material/delete_sweep:", on_click=clear_chat, width="stretch")
+
+
+st.title("How can I help with HR today?")
+st.caption("Answers are generated only from the policies currently indexed in the knowledge base.")
 
 if not st.session_state.messages:
-    st.markdown(
-        f"""
-        <div style="text-align:center; padding:60px 20px; color:{TEXT_SECONDARY};">
-            💬 Ask a question below to get started.
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-
-# ----------------------------
-# Chat input -- called at the TOP LEVEL (not inside a column) so Streamlit
-# docks it to the bottom of the viewport, full width, automatically.
-# ----------------------------
-
-question = st.chat_input(
-    "Ask your HR question..."
-)
-
-if question:
-    st.session_state.messages.append(
-        {
-            "role": "user",
-            "content": question
-        }
-    )
-
-    try:
-        response = requests.post(
-            "http://127.0.0.1:8000/chat",
-            json={
-                "question": question
-            },
-            timeout=30
+    with st.container(border=True):
+        st.subheader("Start with a policy question")
+        st.write("Try one of these common questions, or write your own below.")
+        selection = st.pills(
+            "Suggested questions",
+            list(SUGGESTIONS),
+            label_visibility="collapsed",
+            key="suggested_question",
         )
-
-        if response.status_code == 200:
-            answer = response.json()["answer"]
-            st.session_state.messages.append(
-                {
-                    "role": "assistant",
-                    "content": answer,
-                    "source": "LeavePolicy.pdf"
-                }
-            )
+        if selection:
+            prompt = SUGGESTIONS[selection]
         else:
-            st.session_state.messages.append(
-                {
-                    "role": "assistant",
-                    "content": f"⚠️ Backend returned an error ({response.status_code})."
-                }
-            )
-    except requests.exceptions.RequestException as e:
-        st.session_state.messages.append(
-            {
-                "role": "assistant",
-                "content": f"⚠️ Could not reach backend: {e}"
-            }
-        )
+            prompt = None
+else:
+    prompt = None
 
-    st.rerun()
+for message in st.session_state.messages:
+    avatar = ":material/support_agent:" if message["role"] == "assistant" else None
+    with st.chat_message(message["role"], avatar=avatar):
+        st.markdown(message["content"])
+        if sources := message.get("sources"):
+            st.caption(":material/source: Sources: " + ", ".join(sources))
+
+chat_prompt = st.chat_input("Ask about leave, benefits, travel, attendance, or another policy", submit_mode="disable")
+prompt = chat_prompt or prompt
+
+if prompt:
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
+
+    with st.chat_message("assistant", avatar=":material/support_agent:"):
+        with st.spinner("Searching your HR knowledge base…"):
+            try:
+                response = requests.post(
+                    f"{API_URL}/chat",
+                    json={"question": prompt},
+                    timeout=REQUEST_TIMEOUT_SECONDS,
+                )
+                response.raise_for_status()
+                result = response.json()
+                answer = result["answer"]
+                sources = result.get("sources", [])
+                st.markdown(answer)
+                if sources:
+                    st.caption(":material/source: Sources: " + ", ".join(sources))
+            except requests.RequestException as exc:
+                answer = "I couldn’t reach the HR backend. Please check that it is running and try again."
+                sources = []
+                st.error(f"{answer}\n\nTechnical detail: {exc}", icon=":material/error:")
+
+    st.session_state.messages.append(
+        {"role": "assistant", "content": answer, "sources": sources}
+    )

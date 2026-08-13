@@ -6,7 +6,7 @@ A Streamlit-based HR assistant that uses a FastAPI backend and a retrieval-augme
 
 This project includes:
 
-- `streamlit_app.py` — front-end UI for asking HR questions and uploading PDFs
+- `streamlit_app/streamlit_app.py` — front-end UI for asking HR questions and uploading PDFs
 - `api/main.py` — FastAPI backend that routes chat requests to the agent
 - `agent/hr_agent.py` — HR agent that queries embeddings and calls OpenAI
 - `rag/` — RAG utilities for chunking, embeddings, retrieval, and vector store management
@@ -38,7 +38,7 @@ source .venv/bin/activate
 2. Install required packages:
 
 ```bash
-pip install streamlit requests fastapi uvicorn python-dotenv openai chromadb sentence-transformers pypdf
+pip install -r requirements.txt streamlit requests sentence-transformers langchain-text-splitters
 ```
 
 3. Create a `.env` file in the project root with your OpenAI key:
@@ -64,7 +64,7 @@ uvicorn api.main:app --reload --host 127.0.0.1 --port 8000
 In another terminal, run the Streamlit app:
 
 ```bash
-streamlit run streamlit_app.py
+streamlit run streamlit_app/streamlit_app.py
 ```
 
 ### Access the app
@@ -92,7 +92,7 @@ This will:
 
 ## File structure
 
-- `streamlit_app.py` — Streamlit UI and custom CSS
+- `streamlit_app/streamlit_app.py` — Streamlit UI
 - `api/main.py` — FastAPI server with `/chat` endpoint
 - `agent/hr_agent.py` — OpenAI chat integration and retrieval logic
 - `agent/prompt.py` — system prompt for the HR assistant
@@ -106,7 +106,7 @@ This will:
 
 ## Notes
 
-- The UI currently uses a hardcoded upload form that posts to `http://127.0.0.1:8000/upload`. The backend in `api/main.py` currently only exposes `/chat`, so upload support may require additional API implementation.
+- Uploading a PDF from the UI saves it to `documents/`, indexes it immediately, and makes it available for retrieval. Uploading a document with the same filename replaces its indexed chunks.
 - The agent uses `gpt-5-mini`; ensure your OpenAI account has access to the model.
 - If you make changes to document content, re-run `python rag/ingest.py` to refresh the embeddings.
 

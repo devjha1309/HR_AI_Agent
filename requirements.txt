@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+openai
+chromadb
+langchain
+langchain-community
+pypdf
+mcp
+python-dotenv
+python-multipart
+sentence-transformers
+langchain-text-splitters
