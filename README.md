@@ -1,121 +1,124 @@
-# Enterprise HR AI Assistant
+# PeopleOps AI
 
-A Streamlit-based HR assistant that uses a FastAPI backend and a retrieval-augmented generation workflow to answer HR policy questions from company documents.
+PeopleOps AI is a small internal HR knowledge assistant for answering policy questions without digging through several PDFs. Upload company documents, ask a question in the Streamlit workspace, and get an answer grounded in the relevant policy text with the source documents shown alongside it.
 
-## Overview
+It is intended as a focused RAG project: the UI stays simple, the API owns the retrieval and model call, and the local Chroma database keeps the indexed policy chunks between runs.
 
-This project includes:
+## What it can do
 
-- `streamlit_app/streamlit_app.py` — front-end UI for asking HR questions and uploading PDFs
-- `api/main.py` — FastAPI backend that routes chat requests to the agent
-- `agent/hr_agent.py` — HR agent that queries embeddings and calls OpenAI
-- `rag/` — RAG utilities for chunking, embeddings, retrieval, and vector store management
-- `documents/` — directory for source HR PDF files
-- `vectordb/` — local Chroma vector store data
+- Answer questions about leave, benefits, attendance, travel, remote work, and other indexed policies.
+- Show the documents used for each answer.
+- Upload a PDF from the UI and index it immediately.
+- Replace old chunks when a document with the same name is uploaded again.
+- Keep a local conversation during the current Streamlit session.
+- Switch between a polished dark workspace and a light appearance.
 
-## Features
+## How it works
 
-- Teal-themed, accessible Streamlit UI
-- HR question answering powered by OpenAI and document retrieval
-- PDF ingestion via `rag/ingest.py`
-- ChromaDB persistent vector store for document search
+```text
+Streamlit UI
+    │
+    ├── GET /documents
+    ├── POST /upload
+    └── POST /chat
+             │
+             ▼
+      FastAPI + HR agent
+             │
+             ├── SentenceTransformer embeddings
+             ├── ChromaDB similarity search
+             └── OpenAI response using retrieved policy context
+```
 
-## Prerequisites
+The assistant is instructed to answer only from the retrieved HR context. If nothing relevant is found, it returns a clear fallback instead of guessing.
 
-- Python 3.11+ (recommended)
-- `pip` package manager
-- An OpenAI API key
+## Project structure
 
-## Setup
+```text
+HR_AI_Agent/
+├── api/
+│   └── main.py                 # FastAPI routes for chat, uploads, and documents
+├── agent/
+│   ├── hr_agent.py             # Retrieval + OpenAI answer generation
+│   └── prompt.py               # Grounding instructions for the model
+├── documents/                  # Source HR policy PDFs
+├── memory/                     # Conversation-memory experiment utilities
+├── mcp/                        # MCP server experiments
+├── prompts/                    # Additional prompt modules
+├── rag/
+│   ├── chunker.py              # PDF text chunking
+│   ├── embeddings.py           # all-MiniLM-L6-v2 embedding wrapper
+│   ├── ingest.py               # PDF extraction and indexing
+│   ├── retrieve.py             # Similarity-search wrapper
+│   └── vector_store.py         # Persistent ChromaDB collection
+├── streamlit_app/
+│   ├── config.toml             # Streamlit defaults
+│   └── streamlit_app.py        # PeopleOps AI workspace
+├── tools/                      # Standalone HR utility experiments
+├── vectordb/                   # Local ChromaDB data (generated/persisted)
+├── requirements.txt
+└── README.md
+```
 
-1. Create and activate a Python virtual environment:
+## Run it locally
+
+### 1. Create a virtual environment
 
 ```bash
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-2. Install required packages:
+### 2. Add your OpenAI key
+
+Create a `.env` file in the project root:
 
 ```bash
-pip install -r requirements.txt streamlit requests sentence-transformers langchain-text-splitters
+OPENAI_API_KEY=your_key_here
 ```
 
-3. Create a `.env` file in the project root with your OpenAI key:
+Keep this file private. It is already ignored by Git.
 
-```bash
-OPENAI_API_KEY=your_openai_api_key_here
-```
-
-> Do not commit your `.env` file or your API key to source control.
-
-## Running the project
-
-### Start the backend
-
-Run the FastAPI backend on port `8000`:
+### 3. Start the API
 
 ```bash
 uvicorn api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-### Start the UI
+### 4. Start the Streamlit app
 
-In another terminal, run the Streamlit app:
+In a second terminal:
 
 ```bash
 streamlit run streamlit_app/streamlit_app.py
 ```
 
-### Access the app
+Open http://localhost:8501.
 
-Open your browser at:
+If port `8000` is busy, choose another backend port and point the UI to it:
 
-```text
-http://localhost:8501
+```bash
+HR_API_URL=http://127.0.0.1:8010 streamlit run streamlit_app/streamlit_app.py
 ```
 
-## Document ingestion
+## Adding documents
 
-The project can ingest PDF documents from the `documents/` folder using the RAG ingestion script.
+You can upload a PDF from the sidebar, or place PDFs in `documents/` and run:
 
 ```bash
 python rag/ingest.py
 ```
 
-This will:
+Only selectable PDF text is currently supported. Scanned PDFs need OCR before they can be indexed.
 
-- read PDFs from `documents/`
-- chunk document content
-- compute embeddings with SentenceTransformers
-- store vectors in `vectordb/`
+## Notes for development
 
-## File structure
-
-- `streamlit_app/streamlit_app.py` — Streamlit UI
-- `api/main.py` — FastAPI server with `/chat` endpoint
-- `agent/hr_agent.py` — OpenAI chat integration and retrieval logic
-- `agent/prompt.py` — system prompt for the HR assistant
-- `rag/chunker.py` — document chunker
-- `rag/embeddings.py` — sentence transformer embedding model
-- `rag/retrieve.py` — retrieval wrapper
-- `rag/vector_store.py` — ChromaDB persistent store
-- `rag/ingest.py` — PDF ingestion pipeline
-- `documents/` — source HR PDFs
-- `vectordb/` — local ChromaDB data
-
-## Notes
-
-- Uploading a PDF from the UI saves it to `documents/`, indexes it immediately, and makes it available for retrieval. Uploading a document with the same filename replaces its indexed chunks.
-- The agent uses `gpt-5-mini`; ensure your OpenAI account has access to the model.
-- If you make changes to document content, re-run `python rag/ingest.py` to refresh the embeddings.
-
-## Troubleshooting
-
-- If the app cannot connect to `127.0.0.1:8000`, verify the backend is running.
-- If the OpenAI request fails, confirm `OPENAI_API_KEY` is set and valid.
-- If embeddings fail to load, ensure `sentence-transformers` is installed and that your environment supports PyTorch or TensorFlow.
+- The app uses `gpt-5-mini`; your OpenAI project must have access to that model.
+- The vector store is local, so move `vectordb/` to durable storage before deploying it as a shared service.
+- The `test_*.py` scripts are small manual checks for the retriever, embeddings, tools, planner, and memory helpers.
+- This is an internal knowledge assistant, not a replacement for HR review of sensitive or policy-changing decisions.
 
 ## License
 
-Use this repository for your internal HR assistant development and customize it for your enterprise needs.
+Use and adapt this project for internal HR knowledge workflows.
