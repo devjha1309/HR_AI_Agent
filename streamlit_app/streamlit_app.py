@@ -1,6 +1,7 @@
 """Streamlit client for the Enterprise HR AI Assistant."""
 
 import os
+from html import escape
 
 import requests
 import streamlit as st
@@ -15,14 +16,246 @@ SUGGESTIONS = {
 }
 
 st.set_page_config(
-    page_title="HR knowledge assistant",
+    page_title="PeopleOps — HR knowledge assistant",
     page_icon=":material/support_agent:",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
+
+def apply_product_styles(light_mode: bool):
+    """Apply the selected appearance without changing Streamlit behavior."""
+    palette = (
+        """
+        :root {
+          --poise-cyan: #0f9f9a;
+          --poise-violet: #6d5ce8;
+          --poise-muted: #52627c;
+          --poise-line: rgba(71, 85, 105, 0.18);
+          --poise-page: #f5f7fb;
+          --poise-sidebar: rgba(255, 255, 255, 0.96);
+          --poise-surface: rgba(255, 255, 255, 0.84);
+          --poise-chat: rgba(255, 255, 255, 0.96);
+          --poise-text: #15213a;
+          --poise-input: #ffffff;
+          --poise-control: #ffffff;
+          --poise-shadow: 0 12px 38px rgba(15, 23, 42, 0.1);
+        }
+
+        .stApp, [data-testid="stAppViewContainer"] { color: var(--poise-text); }
+        .stApp {
+          background:
+            radial-gradient(850px 380px at 88% -10%, rgba(15, 159, 154, 0.12), transparent 55%),
+            radial-gradient(640px 320px at 15% 0%, rgba(109, 92, 232, 0.1), transparent 58%),
+            var(--poise-page);
+        }
+        [data-testid="stSidebar"] { background: var(--poise-sidebar); }
+        [data-testid="stMetric"], [data-testid="stChatMessage"],
+        [data-testid="stVerticalBlockBorderWrapper"] {
+          background: var(--poise-surface) !important;
+        }
+        [data-testid="stChatMessage"] { background: var(--poise-chat) !important; }
+        [data-testid="stTextInputRootElement"], [data-testid="stChatInput"] {
+          background: var(--poise-input) !important;
+        }
+        [data-testid="stTextInputRootElement"] input, [data-testid="stChatInput"] textarea,
+        [data-testid="stSidebar"] { color: var(--poise-text); }
+        """
+        if light_mode
+        else """
+        :root {
+          --poise-cyan: #55e6df;
+          --poise-violet: #8d7cff;
+          --poise-muted: #9eacc4;
+          --poise-line: rgba(148, 163, 184, 0.18);
+          --poise-page: #0b1020;
+          --poise-sidebar: rgba(9, 14, 28, 0.96);
+          --poise-surface: rgba(20, 30, 53, 0.72);
+          --poise-chat: rgba(15, 23, 42, 0.68);
+          --poise-text: #e5e7eb;
+          --poise-input: #101827;
+          --poise-control: #0b1020;
+          --poise-shadow: 0 12px 38px rgba(0, 0, 0, 0.28);
+        }
+
+        .stApp, [data-testid="stAppViewContainer"] { color: var(--poise-text); }
+        .stApp {
+          background:
+            radial-gradient(850px 380px at 88% -10%, rgba(85, 230, 223, 0.12), transparent 55%),
+            radial-gradient(640px 320px at 15% 0%, rgba(141, 124, 255, 0.12), transparent 58%),
+            var(--poise-page);
+        }
+          [data-testid="stSidebar"] { background: var(--poise-sidebar); }
+        """
+    )
+    st.markdown(
+        "<style>" + palette + """
+          [data-testid="stAppViewContainer"] > .main {
+            padding-top: 2.25rem;
+          }
+
+          .block-container {
+            max-width: 1060px;
+            padding-bottom: 7rem;
+          }
+
+          [data-testid="stSidebar"] {
+            border-right: 1px solid var(--poise-line);
+          }
+
+          [data-testid="stHeader"],
+          [data-testid="stToolbar"],
+          [data-testid="stBottom"] {
+            background: var(--poise-control) !important;
+          }
+
+          [data-testid="stBottom"] > div {
+            background: var(--poise-control) !important;
+            border-top: 1px solid var(--poise-line);
+          }
+
+          [data-testid="stChatInput"],
+          [data-testid="stChatInput"] > div,
+          [data-testid="stChatInput"] textarea,
+          [data-testid="stTextInputRootElement"],
+          [data-testid="stTextInputRootElement"] input,
+          [data-testid="stFileUploaderDropzone"] {
+            background: var(--poise-input) !important;
+            color: var(--poise-text) !important;
+          }
+
+          [data-testid="stChatInput"] textarea::placeholder,
+          [data-testid="stTextInputRootElement"] input::placeholder {
+            color: var(--poise-muted) !important;
+            opacity: 1;
+          }
+
+          .stApp [data-testid="stMarkdownContainer"],
+          .stApp [data-testid="stMarkdownContainer"] p,
+          .stApp [data-testid="stMarkdownContainer"] li,
+          .stApp [data-testid="stMetricValue"],
+          .stApp label,
+          [data-testid="stSidebar"] [data-testid="stMarkdownContainer"],
+          [data-testid="stSidebar"] label {
+            color: var(--poise-text);
+          }
+
+          [data-testid="stSidebar"] .block-container {
+            padding-top: 1.35rem;
+          }
+
+          h1, h2, h3 {
+            letter-spacing: -0.03em;
+          }
+
+          h1 {
+            font-size: clamp(2rem, 4vw, 3rem) !important;
+            line-height: 1.05;
+          }
+
+          [data-testid="stMetric"] {
+            background: var(--poise-surface);
+            border: 1px solid var(--poise-line);
+            border-radius: 16px;
+            padding: 0.8rem 0.95rem;
+          }
+
+          [data-testid="stMetricLabel"] {
+            color: var(--poise-muted);
+          }
+
+          [data-testid="stChatMessage"] {
+            border: 1px solid var(--poise-line);
+            border-radius: 16px;
+            padding: 0.8rem 0.95rem;
+            margin-bottom: 0.75rem;
+            background: var(--poise-chat);
+          }
+
+          [data-testid="stChatMessage"][data-testid*="user"] {
+            background: rgba(85, 230, 223, 0.08);
+          }
+
+          [data-testid="stChatInput"] {
+            background: var(--poise-input);
+            border-radius: 16px;
+            border: 1px solid rgba(85, 230, 223, 0.38);
+            box-shadow: var(--poise-shadow);
+          }
+
+          .hr-kicker {
+            color: var(--poise-cyan);
+            font-size: 0.75rem;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+          }
+
+          .hr-hero-copy {
+            color: var(--poise-muted);
+            font-size: 1.04rem;
+            max-width: 42rem;
+            line-height: 1.6;
+          }
+
+          .hr-brand {
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+            margin-bottom: 0.35rem;
+          }
+
+          .hr-brand-mark {
+            display: grid;
+            place-items: center;
+            width: 2.25rem;
+            height: 2.25rem;
+            border-radius: 10px;
+            color: #09111e;
+            font-weight: 800;
+            background: linear-gradient(135deg, var(--poise-cyan), var(--poise-violet));
+          }
+
+          .hr-brand-title {
+            font-size: 1.15rem;
+            font-weight: 750;
+            letter-spacing: -0.03em;
+          }
+
+          .hr-source-list {
+            display: grid;
+            gap: 0.35rem;
+            margin-top: 0.25rem;
+          }
+
+          .hr-source-item {
+            overflow: hidden;
+            color: var(--poise-muted);
+            font-size: 0.83rem;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
+
+          @media (max-width: 640px) {
+            [data-testid="stAppViewContainer"] > .main { padding-top: 1rem; }
+            .block-container { padding-left: 1rem; padding-right: 1rem; }
+            h1 { font-size: 2rem !important; }
+          }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
 st.session_state.setdefault("messages", [])
 st.session_state.setdefault("upload_notice", None)
+st.session_state.setdefault("light_mode", False)
+with st.sidebar:
+    light_mode = st.toggle(
+        "Light appearance",
+        key="light_mode",
+        help="Use the brighter workspace palette.",
+    )
+apply_product_styles(light_mode)
 
 
 @st.cache_data(ttl=15, show_spinner=False)
@@ -51,8 +284,16 @@ def clear_conversation():
 documents, connection_error = fetch_documents()
 
 with st.sidebar:
-    st.title("HR knowledge")
-    st.caption("A private assistant for your company policy documents.")
+    st.markdown(
+        """
+        <div class="hr-brand">
+          <span class="hr-brand-mark">P</span>
+          <span class="hr-brand-title">PeopleOps AI</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.caption("A private workspace for trusted policy answers.")
 
     if connection_error:
         st.warning(
@@ -62,6 +303,7 @@ with st.sidebar:
     else:
         st.badge("Knowledge base connected", icon=":material/check_circle:", color="green")
 
+    st.divider()
     st.subheader("Knowledge base")
     st.metric(
         "Indexed documents",
@@ -72,8 +314,14 @@ with st.sidebar:
     )
     with st.expander("View source documents", icon=":material/description:"):
         if documents:
-            for filename in documents:
-                st.caption(f":material/description: {filename}")
+            source_items = "".join(
+                f'<div class="hr-source-item">• {escape(filename)}</div>'
+                for filename in documents
+            )
+            st.markdown(
+                f'<div class="hr-source-list">{source_items}</div>',
+                unsafe_allow_html=True,
+            )
         else:
             st.caption("No policy documents are indexed yet.")
 
@@ -132,33 +380,39 @@ with st.sidebar:
     )
     st.caption("Answers are grounded only in documents shown above.")
 
-
 with st.container(border=True):
-    st.markdown(":blue-badge[Enterprise HR]")
-    st.title("Policy answers, with sources.")
-    st.write(
-        "Ask about leave, benefits, attendance, travel, or any policy in your HR knowledge base. "
-        "Every answer shows the documents used."
+    st.markdown('<div class="hr-kicker">Enterprise HR knowledge base</div>', unsafe_allow_html=True)
+    st.title("Get a clear policy answer, fast.")
+    st.markdown(
+        '<p class="hr-hero-copy">Ask about leave, benefits, attendance, travel, or remote work. '
+        'Every response is grounded in your indexed company documents and includes its sources.</p>',
+        unsafe_allow_html=True,
     )
 
-summary_left, summary_right = st.columns(2)
+summary_left, summary_middle, summary_right = st.columns(3)
 summary_left.metric(
     "Available policies",
     len(documents),
     icon=":material/library_books:",
     border=True,
 )
-summary_right.metric(
+summary_middle.metric(
     "Conversation messages",
     len(st.session_state.messages),
     icon=":material/forum:",
     border=True,
 )
+summary_right.metric(
+    "Answer mode",
+    "Grounded",
+    icon=":material/verified_user:",
+    border=True,
+)
 
 if not st.session_state.messages:
     with st.container(border=True):
-        st.subheader("Start with a common question")
-        st.caption("Choose a prompt below or write your own in the message box.")
+        st.markdown("#### What would you like to know?")
+        st.caption("Choose a common question or write your own below.")
         selection = st.pills(
             "Suggested questions",
             list(SUGGESTIONS),
